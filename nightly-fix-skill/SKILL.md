@@ -72,7 +72,7 @@ The interactive prompt cannot be answered reliably from the agent terminal. Run 
    - Move only the newly opened package files into `$cl`: `p4 opened -c default ... | % { ($_ -split '#')[0] } | ? { $_ -notin $pre } | % { p4 reopen -c $cl $_ }`.
 3. For each step in this order: `clang`, `iwyu`, `checkstd`, `dox`, `lint`:
    1. Run the step in a new Developer PowerShell window with `Invoke-NightlyStep <step> <folder>`. Poll until it finishes, then read the log.
-   2. Review the output for errors and warnings that belong to this package's files. For clang-tidy, also check the check name in brackets, for example `[modernize-use-nodiscard]`.
+   2. Review the output for errors and warnings that belong to this package's files. Ignore reported writable-file clobber warnings for unrelated files; do not fix or treat them as findings. For clang-tidy, also check the check name in brackets, for example `[modernize-use-nodiscard]`.
    3. **If any error or warning remains (this is the "r" answer):**
       - Fix the source code at the root cause. Do not silence it with `NOLINT` or by changing settings unless a real fix is impossible. If it is impossible, explain why.
       - Follow the existing code style. C++20.
