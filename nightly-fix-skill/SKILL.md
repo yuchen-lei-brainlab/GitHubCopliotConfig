@@ -83,8 +83,8 @@ The interactive prompt cannot be answered reliably from the agent terminal. Run 
         ```
       - Run the **same step again** and repeat until it reports no errors or warnings.
    4. **If the output is clean (this is the "y" answer):** go to the next step.
-4. After all five steps are clean, run `Invoke-NightlyStep format <folder>` and wait for it to finish. Then run `revert` (`p4 revert -a`, which reverts unchanged files; quick, so the agent terminal is fine).
-5. Final verification: run all five steps again with `Invoke-NightlyStep`, one after another. If any step shows an error or warning, go back to step 3 for that check. The process is finished when every step is clean. Optionally, tell the user they can confirm by running `nightly` in a Developer PowerShell and answering `y` at each prompt; it should print `Everything is fine.`
+4. Review the include grouping of every changed C++ file as described in `COMMON.md`. Run `Invoke-NightlyStep format <folder>` and wait for it to finish; inspect the log and exit status, and treat failure as a blocker. Review the include grouping again, then run `& "$CLIENT_ROOT\tools\bm\bin\formatcpp.exe" --verify <folder>` and require exit code `0`. If a separator or corresponding header needs correcting, fix it and repeat this step. Include any approved changed files outside the package in the formatting and verification scope.
+5. Final verification: run all five steps again with `Invoke-NightlyStep`, one after another. If any step requires a fix, go back to step 3 for that check, then repeat **both** steps 4 and 5 on the resulting files. The process is finished only when formatting, include grouping, and every check pass on the final state with no subsequent source edits. Then run `revert` (`p4 revert -a`, which reverts unchanged files; quick, so the agent terminal is fine). Optionally, tell the user they can confirm by running `nightly` in a Developer PowerShell and answering `y` at each prompt; it should print `Everything is fine.`
 6. Report the result: the changelist number, the final description, and the files that were changed. Do **not** submit the changelist.
 
 ## Notes

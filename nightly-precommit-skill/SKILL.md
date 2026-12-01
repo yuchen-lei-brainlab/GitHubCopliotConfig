@@ -108,10 +108,11 @@ Reading results: `lint` is clean for the changelist when no `Warning`, `Error` o
    3. **Findings in changelist files:**
       - In **check** mode: record them as blocking and go to the next step.
       - In **fix** mode: fix the source code at the root cause. Do not silence it with `NOLINT` or by changing settings unless a real fix is impossible. If it is impossible, explain why. Follow the existing code style. C++20. Change only files in the changelist. If a fix needs a file outside the changelist (for example a shared header), ask the user first; if approved, open it with `p4 edit -c <cl> <file>` so it is part of the changelist. Then run the **same step again** and repeat until it passes.
-4. Format, on the changelist files only (quick, so the agent terminal is fine; it does not load the profile, so use the full path). Run it from the package folder:
-   - **check** mode: `& 'C:\perforce\AnmaTest\tools\bm\bin\formatcpp.exe' --verify $files`. Exit code `0` means formatted. Otherwise, the listed files are blocking.
-   - **fix** mode: `& 'C:\perforce\AnmaTest\tools\bm\bin\formatcpp.exe' $files`, then confirm with `--verify`.
-5. In **fix** mode, if any file was changed in steps 3 or 4, run all five steps again for the affected packages (final verification). Go back to step 3 for any step that has findings in changelist files.
+4. Review the include grouping of each changelist C++ file as described in `COMMON.md`. Format only the changelist C++ files in each package (quick, so the agent terminal is fine; it does not load the profile, so use the full path). Set `$root` to the verified selected client's root in the agent terminal, and run from the package folder:
+   - **check** mode: `& "$root\tools\bm\bin\formatcpp.exe" --verify $files`. Exit code `0` means formatted. Otherwise, the listed files are blocking. Report missing include separators or displaced corresponding headers as blocking without editing.
+   - **fix** mode: `& "$root\tools\bm\bin\formatcpp.exe" $files`; require exit code `0`. Review include grouping again, then run `& "$root\tools\bm\bin\formatcpp.exe" --verify $files` and require exit code `0`. If a separator or corresponding header needs correcting, fix it and repeat this step. Refresh the changelist file and package lists if approved fixes added files, and include those files in formatting and checks.
+   - A formatter failure or a file that cannot be verified is blocking.
+5. In **fix** mode, if any file was changed in steps 3 or 4, run all five steps again for the affected packages (final verification). If any check requires a fix, go back to step 3 for that check, then repeat **both** steps 4 and 5 for the affected packages. Finish only when formatting, include grouping, and every check pass on the final state with no subsequent source edits.
 6. In **fix** mode, update the changelist description only if fixes were made. Keep the existing text unchanged and append one short line per fix. If clang-tidy findings were fixed and the description does not contain `clang-tidy`, the appended line must contain it:
    ```powershell
    $desc = (p4 -ztag -F '%desc%' describe -s <cl>) -join "`n"
