@@ -7,6 +7,8 @@ description: Build the relevant solution, run the `nightly` code-quality pipelin
 
 Before proceeding, read and follow `COMMON.md` in this skill's directory. When using the repository source directly, read `..\nightly-common\COMMON.md` instead. If the file is missing, stop and report the installation problem.
 
+Apply the workspace-update warning exception in `COMMON.md`: `pt updateclient` exit code `0` with warnings but no actual errors means report the warnings and continue to the initial build, including for clobber warnings about files opened by another user or changelist. Leave those files untouched. This exception does not waive build errors or nightly-check findings.
+
 ## Input
 A package path relative to `C:\perforce\AnmaTest`, e.g. `BOLDMRIMapping/logic`
 → working folder `C:\perforce\AnmaTest\BOLDMRIMapping\logic`.

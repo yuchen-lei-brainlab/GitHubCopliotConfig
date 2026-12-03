@@ -20,7 +20,7 @@ Mode:
 - `checkstd`, `dox` and `lint` can only run on a whole package. Their output is filtered to the changelist files.
 - `format` runs on the changelist files only (`formatcpp.exe` accepts file paths).
 - A finding blocks the submit only if it is in a changelist file. Findings in other files are pre-existing. List them as "not blocking" and do not fix them. A failed tool or build still blocks verification.
-- Ignore reported writable-file clobber warnings for files unrelated to the changelist. Do not fix or treat those warnings as blocking; warnings for changelist files and actual tool failures still require attention.
+- Apply the workspace-update warning exception in `COMMON.md`: `pt updateclient` exit code `0` with warnings but no actual errors means report the warnings and continue to the initial build. This includes clobber warnings for changelist files and files opened by another user or changelist; leave those files untouched. Do not apply the changelist-finding filter to these update warnings. Build errors, actual tool failures, and analyzer findings in changelist files still require attention.
 
 ## Requirements
 - Every long step runs in a **new Developer PowerShell window** (see "Running a step"). Do not run long steps in the agent terminal, because it times out ("A task was canceled").
