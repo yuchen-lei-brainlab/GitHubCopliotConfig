@@ -1,6 +1,6 @@
 ---
 name: nightly-fix
-description: Run the `nightly` code-quality pipeline (clang-tidy, IWYU, checkStandards, Doxygen, Lint, format) on a given package folder (e.g. BOLDMRIMapping/logic), fix every reported error/warning step by step, and collect the fixes in a Perforce changelist. Use when asked to make a package "nightly clean".
+description: Build the relevant solution, run the `nightly` code-quality pipeline on a package, fix findings, rebuild, and collect verified fixes in a Perforce changelist. Use when asked to make a package "nightly clean".
 ---
 
 # Nightly Fix Skill
@@ -61,31 +61,30 @@ The window closes automatically when the step finishes; its log and `.done` mark
 The interactive prompt cannot be answered reliably from the agent terminal. Run the same functions one at a time and make each y/r decision yourself. This produces the same result as `nightly`.
 
 1. `Set-Location C:\perforce\AnmaTest\<package>` (for example `C:\perforce\AnmaTest\BOLDMRIMapping\logic`).
-2. Create one changelist for the session:
+2. Select and build the relevant solution as specified in `COMMON.md`. If the initial build fails or cannot be verified, stop immediately.
+3. Prepare the package files without creating a changelist yet:
    - First save the files that are already open in the default changelist: `$pre = p4 opened -c default | % { ($_ -split '#')[0] }`.
-   - Create an **empty** changelist. Remove the `Files:` section, otherwise every file in the default changelist is moved into it:
-     ```powershell
-     $spec = (p4 change -o) -join "`n" -replace '(?s)\nFiles:.*$','' -replace '<enter description here>','CHANGED: <package> nightly fixes'
-     $cl = ((($spec | p4 change -i) -split ' ')[1])
-     ```
    - Run `checkout` in the package folder (quick, so the agent terminal is fine).
-   - Move only the newly opened package files into `$cl`: `p4 opened -c default ... | % { ($_ -split '#')[0] } | ? { $_ -notin $pre } | % { p4 reopen -c $cl $_ }`.
-3. For each step in this order: `clang`, `iwyu`, `checkstd`, `dox`, `lint`:
+   - Record the newly opened package files separately from `$pre`. Leave existing opens and the newly opened files in their current changelists until the final build passes. Track any additional approved files opened for this task separately; do not include pre-existing opens without the user's approval.
+4. For each step in this order: `clang`, `iwyu`, `checkstd`, `dox`, `lint`:
    1. Run the step in a new Developer PowerShell window with `Invoke-NightlyStep <step> <folder>`. Poll until it finishes, then read the log.
    2. Review the output for errors and warnings that belong to this package's files. Ignore reported writable-file clobber warnings for unrelated files; do not fix or treat them as findings. For clang-tidy, also check the check name in brackets, for example `[modernize-use-nodiscard]`.
    3. **If any error or warning remains (this is the "r" answer):**
       - Fix the source code at the root cause. Do not silence it with `NOLINT` or by changing settings unless a real fix is impossible. If it is impossible, explain why.
       - Follow the existing code style. C++20.
-      - Make sure every modified or added file is in the changelist: use `p4 edit -c $cl <file>` or `p4 add -c $cl <file>`.
-      - Update the changelist description. It must start with `CHANGED:`. Add a short, descriptive line for each fix. If clang-tidy findings were fixed, the description must contain `clang-tidy`.
-        ```powershell
-        p4 --field "Description=CHANGED: <package> <summary>`n- clang-tidy: <checks fixed>`n- iwyu: ...`n- checkstd: ..." change -o $cl | p4 change -i
-        ```
+      - Track every modified or newly created file and each fix for the eventual changelist description. Open any additional approved existing files for edit in the default changelist, but do not move or add files to the new changelist before the final build passes.
       - Run the **same step again** and repeat until it reports no errors or warnings.
    4. **If the output is clean (this is the "y" answer):** go to the next step.
-4. Review the include grouping of every changed C++ file as described in `COMMON.md`. Run `Invoke-NightlyStep format <folder>` and wait for it to finish; inspect the log and exit status, and treat failure as a blocker. Review the include grouping again, then run `& "$CLIENT_ROOT\tools\bm\bin\formatcpp.exe" --verify <folder>` and require exit code `0`. If a separator or corresponding header needs correcting, fix it and repeat this step. Include any approved changed files outside the package in the formatting and verification scope.
-5. Final verification: run all five steps again with `Invoke-NightlyStep`, one after another. If any step requires a fix, go back to step 3 for that check, then repeat **both** steps 4 and 5 on the resulting files. The process is finished only when formatting, include grouping, and every check pass on the final state with no subsequent source edits. Then run `revert` (`p4 revert -a`, which reverts unchanged files; quick, so the agent terminal is fine). Optionally, tell the user they can confirm by running `nightly` in a Developer PowerShell and answering `y` at each prompt; it should print `Everything is fine.`
-6. Report the result: the changelist number, the final description, and the files that were changed. Do **not** submit the changelist.
+5. Review the include grouping of every changed C++ file as described in `COMMON.md`. Run `Invoke-NightlyStep format <folder>` and wait for it to finish; inspect the log and exit status, and treat failure as a blocker. Review the include grouping again, then run `& "$CLIENT_ROOT\tools\bm\bin\formatcpp.exe" --verify <folder>` and require exit code `0`. If a separator or corresponding header needs correcting, fix it and repeat this step. Include any approved changed files outside the package in the formatting and verification scope.
+6. Final verification: run all five steps again with `Invoke-NightlyStep`, one after another. If any step requires a fix, go back to step 4 for that check, then repeat **both** steps 5 and 6 on the resulting files. Continue only when formatting, include grouping, and every check pass on the final state with no subsequent source edits.
+7. Rebuild the same solution or solutions as in step 2, following `COMMON.md`. If a build fails or cannot be verified, stop and report the blocker; leave the edits and opened files in place and do not create or populate a changelist.
+8. After the final build succeeds, if there are changed files, create one **empty** changelist. Remove the `Files:` section, otherwise every file in the default changelist is moved into it:
+   ```powershell
+   $spec = (p4 change -o) -join "`n" -replace '(?s)\nFiles:.*$','' -replace '<enter description here>','CHANGED: <package> nightly fixes'
+   $cl = ((($spec | p4 change -i) -split ' ')[1])
+   ```
+   Move only the tracked, changed files opened for this task into `$cl` using `p4 reopen -c $cl <file>`; use `p4 add -c $cl <file>` for newly created files. Do not move unrelated or pre-existing opens without approval. Update the description with one short line per fix; it must start with `CHANGED:` and mention `clang-tidy` if those findings were fixed. Follow the test-review description rule in `COMMON.md`. Check every Perforce command for success and verify the changelist contents and description; report any failure as blocked. Revert only unchanged files opened by this task, not unrelated opens. If no files changed, do not create an empty changelist.
+9. Report the initial and final build results, the changelist number and final description if created, and the files that were changed. Do **not** submit the changelist.
 
 ## Notes
 - Keep fixes minimal and only inside the package folder. Shared headers from other packages may be affected. Ask before changing them.

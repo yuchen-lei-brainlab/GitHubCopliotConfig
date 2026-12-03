@@ -1,6 +1,6 @@
 ---
 name: nightly-precommit
-description: Pre-commit guard for a pending Perforce changelist. Runs the `nightly` code-quality checks (clang-tidy, IWYU, checkStandards, Doxygen, Lint, format) only for the C++ files opened in that changelist, fixes findings in those files, and reports whether the changelist is ready to submit. Use when asked to check, guard, or "nightly-check" a changelist before submit.
+description: Build, run the `nightly` code-quality checks on files in a pending Perforce changelist, and rebuild before reporting whether it is ready to submit. Use when asked to check, guard, or "nightly-check" a changelist before submit.
 ---
 
 # Nightly Pre-Commit Guard Skill
@@ -102,31 +102,34 @@ Reading results: `lint` is clean for the changelist when no `Warning`, `Error` o
 
 ## Procedure
 1. Check `p4 login -s`. Run `$all = Get-ChangelistPackages <cl>` and show the user the files grouped by package and the skipped files. If no file has a package, report "nothing to check" and stop.
-2. Note the files in the changelist that are opened but unchanged (`p4 diff -sr` on the changelist files). Report them, but do not revert them.
-3. For each package `$dir` (with `$files = ($all | ? Package -eq $dir).Path`), run the steps in this order: `clang`, `iwyu`, `checkstd`, `dox`, `lint`:
+2. Select and build the solution or solutions covering the affected packages as specified in `COMMON.md`. If the initial build fails or cannot be verified, stop immediately without checking or changing the changelist.
+3. Note the files in the changelist that are opened but unchanged (`p4 diff -sr` on the changelist files). Report them, but do not revert them.
+4. For each package `$dir` (with `$files = ($all | ? Package -eq $dir).Path`, plus any approved additional files tracked outside the changelist), run the steps in this order: `clang`, `iwyu`, `checkstd`, `dox`, `lint`:
    1. Run the step with `Invoke-GuardStep <step> $dir <cl>`. Poll until it finishes. Then run `Get-GuardFindings $log $dir $files`.
    2. **No findings in changelist files and the tool succeeded:** the step passes. Go to the next step.
    3. **Findings in changelist files:**
       - In **check** mode: record them as blocking and go to the next step.
-      - In **fix** mode: fix the source code at the root cause. Do not silence it with `NOLINT` or by changing settings unless a real fix is impossible. If it is impossible, explain why. Follow the existing code style. C++20. Change only files in the changelist. If a fix needs a file outside the changelist (for example a shared header), ask the user first; if approved, open it with `p4 edit -c <cl> <file>` so it is part of the changelist. Then run the **same step again** and repeat until it passes.
-4. Review the include grouping of each changelist C++ file as described in `COMMON.md`. Format only the changelist C++ files in each package (quick, so the agent terminal is fine; it does not load the profile, so use the full path). Set `$root` to the verified selected client's root in the agent terminal, and run from the package folder:
+      - In **fix** mode: fix the source code at the root cause. Do not silence it with `NOLINT` or by changing settings unless a real fix is impossible. If it is impossible, explain why. Follow the existing code style. C++20. Change only files in the changelist. If a fix needs a file outside the changelist (for example a shared header), ask the user first; if approved, open it in the default changelist and track it separately for addition after the final build. Do not move pre-existing opens from another changelist without approval. Include approved files in the remaining checks and formatting. Then run the **same step again** and repeat until it passes.
+5. Review the include grouping of each changelist C++ file as described in `COMMON.md`. Format only the changelist C++ files and any approved additional files in each package (quick, so the agent terminal is fine; it does not load the profile, so use the full path). Set `$root` to the verified selected client's root in the agent terminal, and run from the package folder:
    - **check** mode: `& "$root\tools\bm\bin\formatcpp.exe" --verify $files`. Exit code `0` means formatted. Otherwise, the listed files are blocking. Report missing include separators or displaced corresponding headers as blocking without editing.
-   - **fix** mode: `& "$root\tools\bm\bin\formatcpp.exe" $files`; require exit code `0`. Review include grouping again, then run `& "$root\tools\bm\bin\formatcpp.exe" --verify $files` and require exit code `0`. If a separator or corresponding header needs correcting, fix it and repeat this step. Refresh the changelist file and package lists if approved fixes added files, and include those files in formatting and checks.
+   - **fix** mode: `& "$root\tools\bm\bin\formatcpp.exe" $files`; require exit code `0`. Review include grouping again, then run `& "$root\tools\bm\bin\formatcpp.exe" --verify $files` and require exit code `0`. If a separator or corresponding header needs correcting, fix it and repeat this step. Refresh the file and package lists if approved fixes added files, and include those files in formatting and checks.
    - A formatter failure or a file that cannot be verified is blocking.
-5. In **fix** mode, if any file was changed in steps 3 or 4, run all five steps again for the affected packages (final verification). If any check requires a fix, go back to step 3 for that check, then repeat **both** steps 4 and 5 for the affected packages. Finish only when formatting, include grouping, and every check pass on the final state with no subsequent source edits.
-6. In **fix** mode, update the changelist description only if fixes were made. Keep the existing text unchanged and append one short line per fix. If clang-tidy findings were fixed and the description does not contain `clang-tidy`, the appended line must contain it:
+6. In **fix** mode, if any file was changed in steps 4 or 5, run all five steps again for the affected packages (final verification). If any check requires a fix, go back to step 4 for that check, then repeat **both** steps 5 and 6 for the affected packages. Continue only when formatting, include grouping, and every check pass on the final state with no subsequent source edits.
+7. Rebuild the same solution or solutions as in step 2, in both modes, following `COMMON.md`. If a build fails or cannot be verified, report **BLOCKED**; preserve the edits, do not move or add new files to the changelist, and do not update its description. Existing changelist files remain open in that changelist.
+8. In **fix** mode, after the final build passes, move any tracked, approved additional files into the changelist with `p4 reopen -c <cl> <file>` or add newly created files with `p4 add -c <cl> <file>`. Check each Perforce command for success and verify its contents; report any failure as blocked. Update the changelist description only if fixes were made. Keep the existing text unchanged and append one short line per fix. If clang-tidy findings were fixed and the description does not contain `clang-tidy`, the appended line must contain it:
    ```powershell
    $desc = (p4 -ztag -F '%desc%' describe -s <cl>) -join "`n"
    p4 --field "Description=$($desc.TrimEnd())`n- clang-tidy: <checks fixed>`n- iwyu: ..." change -o <cl> | p4 change -i
    ```
-7. Run `removeBak` in each package folder (checkStandards can create `.bak` files). Never add `.bak` files to the changelist.
-8. Report:
-   - A verdict: **READY TO SUBMIT** if every step passed for every package, otherwise **BLOCKED**.
+9. Run `removeBak` in each package folder (checkStandards can create `.bak` files). Never add `.bak` files to the changelist.
+10. Report:
+   - A verdict: **READY TO SUBMIT** only if both builds and every step passed for every package, otherwise **BLOCKED**.
    - A table: one row per package, one column per step (`clang`, `iwyu`, `checkstd`, `dox`, `lint`, `format`) with pass/fail.
+   - The initial and final build results and selected solution paths.
    - The blocking findings (check mode) or the fixes made (fix mode), and the files changed.
    - Files that were not checked, unchanged opened files, and a count of "not blocking" findings in other files.
    - Do **not** submit the changelist.
-9. Delete the logs: `Remove-Item "$env:TEMP\nightly-precommit\<cl>" -Recurse -Force`. If a step window hangs, close it first. Exclude `$PID`, because the current shell's own command line also matches the filter:
+11. Delete the logs: `Remove-Item "$env:TEMP\nightly-precommit\<cl>" -Recurse -Force`. If a step window hangs, close it first. Exclude `$PID`, because the current shell's own command line also matches the filter:
    ```powershell
    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*nightly-precommit\<cl>\*" } | ForEach-Object { Stop-Process -Id $_.ProcessId }
    ```
