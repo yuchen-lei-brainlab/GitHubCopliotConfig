@@ -7,6 +7,8 @@ description: Build the relevant solution, run the `nightly` code-quality pipelin
 
 Before proceeding, read and follow `COMMON.md` in this skill's directory. When using the repository source directly, read `..\nightly-common\COMMON.md` instead. If the file is missing, stop and report the installation problem.
 
+For `pt updateclient`, exclude clobber warnings before evaluating update blockers; report them, preserve the files, and continue to the baseline build as specified in `COMMON.md`. This includes files opened by another user or changelist. Require exit code `0` and no actual update errors. This exception does not waive build errors or nightly-check findings.
+
 ## Input
 A package path relative to `C:\perforce\AnmaTest`, e.g. `BOLDMRIMapping/logic`
 → working folder `C:\perforce\AnmaTest\BOLDMRIMapping\logic`.
@@ -49,7 +51,7 @@ function Invoke-NightlyStep([string]$Step, [string]$Dir) {
 Usage:
 1. Start the step: `$log = Invoke-NightlyStep clang C:\perforce\AnmaTest\BOLDMRIMapping\logic`.
 2. Poll with short commands until `"$log.done"` exists: `Test-Path "$log.done"`, waiting with `Start-Sleep 30` between checks. Never wait in a single long command.
-3. Read the result: `Select-String -Path $log -Pattern 'warning|error' | Select-Object -First 100`.
+3. Read the result, including `FAILED` findings: `Select-String -Path $log -Pattern 'warning|error|FAILED' | Select-Object -First 100`. Inspect the complete relevant findings, not only the first 100 matches.
 
 Python per step: `clang` fails with `ModuleNotFoundError: No module named 'utils'` under the Cygwin Python set by the profile, because Cygwin treats `C:/...` paths as relative. For `clang`, add `` `$global:PythonExe='C:\Program Files\Python313\python.exe'; `` after `. `$PROFILE;` in `$cmd`. `iwyu` needs the default Cygwin Python, so leave the variable unchanged for it.
 
@@ -68,15 +70,15 @@ The interactive prompt cannot be answered reliably from the agent terminal. Run 
    - Record the newly opened package files separately from `$pre`. Leave existing opens and the newly opened files in their current changelists until the final build passes. Track any additional approved files opened for this task separately; do not include pre-existing opens without the user's approval.
 4. For each step in this order: `clang`, `iwyu`, `checkstd`, `dox`, `lint`:
    1. Run the step in a new Developer PowerShell window with `Invoke-NightlyStep <step> <folder>`. Poll until it finishes, then read the log.
-   2. Review the output for errors and warnings that belong to this package's files. Ignore reported writable-file clobber warnings for unrelated files; do not fix or treat them as findings. For clang-tidy, also check the check name in brackets, for example `[modernize-use-nodiscard]`.
-   3. **If any error or warning remains (this is the "r" answer):**
+   2. Review the output for errors, warnings and `FAILED` findings that belong to this package's files, independently of the exit code. For IWYU, read the processed per-file findings and follow the wrapper guidance in `COMMON.md`. Ignore reported writable-file clobber warnings for unrelated files; do not fix or treat them as findings. For clang-tidy, also check the check name in brackets, for example `[modernize-use-nodiscard]`.
+   3. **If any error, warning or applicable `FAILED` finding remains (this is the "r" answer):**
       - Fix the source code at the root cause. Do not silence it with `NOLINT` or by changing settings unless a real fix is impossible. If it is impossible, explain why.
       - Follow the existing code style. C++20.
       - Track every modified or newly created file and each fix for the eventual changelist description. Open any additional approved existing files for edit in the default changelist, but do not move or add files to the new changelist before the final build passes.
-      - Run the **same step again** and repeat until it reports no errors or warnings.
+      - Run the **same step again** and repeat until it reports no errors, warnings or applicable `FAILED` findings.
    4. **If the output is clean (this is the "y" answer):** go to the next step.
 5. Review the include grouping of every changed C++ file as described in `COMMON.md`. Run `Invoke-NightlyStep format <folder>` and wait for it to finish; inspect the log and exit status, and treat failure as a blocker. Review the include grouping again, then run `& "$CLIENT_ROOT\tools\bm\bin\formatcpp.exe" --verify <folder>` and require exit code `0`. If a separator or corresponding header needs correcting, fix it and repeat this step. Include any approved changed files outside the package in the formatting and verification scope.
-6. Final verification: run all five steps again with `Invoke-NightlyStep`, one after another. If any step requires a fix, go back to step 4 for that check, then repeat **both** steps 5 and 6 on the resulting files. Continue only when formatting, include grouping, and every check pass on the final state with no subsequent source edits.
+6. Final verification: run all five steps again with `Invoke-NightlyStep`, one after another. After the final IWYU run finishes, run the applicable Formatting and Keywords checks as specified in `COMMON.md`. If any step requires a fix, go back to step 4 for that check, then repeat **both** steps 5 and 6 on the resulting files. Continue only when formatting, include grouping, and every check pass on the final state with no subsequent source edits.
 7. Rebuild the same solution or solutions as in step 2, following `COMMON.md`. If a build fails or cannot be verified, stop and report the blocker; leave the edits and opened files in place and do not create or populate a changelist.
 8. After the final build succeeds, if there are changed files, create one **empty** changelist. Remove the `Files:` section, otherwise every file in the default changelist is moved into it:
    ```powershell
